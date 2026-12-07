@@ -1,0 +1,82 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+usage() {
+    echo 'Usage: check-lists [--max N] [--mode now|bullets] [--rev REV] -- FILE ...'
+}
+
+die() {
+    printf 'check-lists: %s\n' "$*" >&2
+    usage >&2
+    exit 2
+}
+
+maximum=7
+mode=now
+revision=
+while (( $# )); do
+    case $1 in
+        --max|--mode|--rev)
+            (( $# >= 2 )) || die "$1 needs a value"
+            case $1 in
+                --max) maximum=$2 ;;
+                --mode) mode=$2 ;;
+                --rev) [[ -n $2 ]] || die 'empty revision'; revision=$2 ;;
+            esac
+            shift 2 ;;
+        -h|--help) usage; exit 0 ;;
+        --) shift; break ;;
+        -*) die "unknown option: $1" ;;
+        *) break ;;
+    esac
+done
+
+[[ $maximum =~ ^[0-9]{1,9}$ ]] || die '--max requires a nonnegative integer'
+[[ $mode == now || $mode == bullets ]] || die 'unknown mode'
+(( $# )) || die 'missing file'
+
+if [[ -n $revision ]]; then
+    revision=$(git rev-parse --verify --end-of-options "${revision}^{commit}") ||
+        die 'invalid commit'
+fi
+
+read_list() {
+    if [[ -n $revision ]]; then
+        git cat-file blob "$revision:$1"
+    else
+        cat < "$1"
+    fi
+}
+
+status=0
+for path in "$@"; do
+    if ! read_list "$path" | LIST_PATH="$path" awk -v mode="$mode" -v max="$maximum" '
+        mode == "bullets" {
+            if (/^[[:space:]]*([-+*]|[0-9]+[.)])[[:space:]]+[^[:space:]]/) count++
+            next
+        }
+        /^#[[:space:]]+/ { in_now = 0 }
+        /^##[[:space:]]+/ {
+            in_now = /^##[[:space:]]+Now([[:space:]]|$)/
+        }
+        in_now && /^[[:space:]]*\|/ {
+            if (/^[[:space:]]*\|([[:space:]]*:?-+:?[[:space:]]*\|)+[[:space:]]*$/) {
+                in_table = previous_row
+            } else if (in_table) {
+                count++
+            }
+            previous_row = 1
+            next
+        }
+        { in_table = previous_row = 0 }
+        END {
+            if (count > max) {
+                printf "%s has %d items (maximum %d).\n", ENVIRON["LIST_PATH"], count, max > "/dev/stderr"
+                exit 1
+            }
+        }
+    '; then
+        status=1
+    fi
+done
+exit "$status"
