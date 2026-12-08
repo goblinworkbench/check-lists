@@ -1,5 +1,7 @@
 # check-lists
 
+[![CI](https://github.com/goblinworkbench/check-lists/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/goblinworkbench/check-lists/actions/workflows/test.yml)
+
 Put a size limit on the Markdown lists your team uses to track work.
 Run this in CI or before a push to catch a list that has outgrown its budget.
 
